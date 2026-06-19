@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trading Dashboard</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d0f12;--surface:#161a1f;--surface2:#1e242b;
+  --border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.13);
+  --text:#e8eaed;--muted:#7a8190;
+  --green:#00c896;--green-dim:rgba(0,200,150,0.13);
+  --red:#ff5c5c;--red-dim:rgba(255,92,92,0.13);
+  --blue:#4f8ef7;--blue-dim:rgba(79,142,247,0.13);
+  --amber:#f5a623;--amber-dim:rgba(245,166,35,0.13);
+  --radius:10px;--radius-lg:14px;
+}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;min-height:100dvh;padding-bottom:80px;font-size:15px;}
+
+/* HEADER */
+.header{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 12px;border-bottom:0.5px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:50;}
+.header-title{font-size:17px;font-weight:600;letter-spacing:-0.3px;}
+.header-sub{font-size:12px;color:var(--muted);margin-top:1px;}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--muted);transition:all .3s;}
+.status-dot.live{background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse 2s infinite;}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+/* CONFIG BANNER */
+.config-banner{margin:12px 16px;padding:12px 14px;background:var(--amber-dim);border:0.5px solid rgba(245,166,35,.3);border-radius:var(--radius);font-size:13px;color:var(--amber);line-height:1.6;display:none;}
+.config-banner.show{display:block;}
+
+/* BOTTOM NAV */
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;background:var(--bg);border-top:0.5px solid var(--border);display:flex;padding:8px 0 calc(8px + env(safe-area-inset-bottom));z-index:50;}
+.nav-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:none;color:var(--muted);font-size:10px;cursor:pointer;padding:4px 0;transition:color .15s;}
+.nav-item.active{color:var(--blue);}
+.nav-icon{font-size:20px;line-height:1;}
+
+/* PAGES */
+.page{display:none;padding:16px;}
+.page.active{display:block;}
+
+/* SECTION TITLE */
+.sec{font-size:11px;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px;}
+
+/* METRIC GRID */
+.metric-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;}
+.metric{background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);padding:12px 14px;}
+.metric-label{font-size:11px;color:var(--muted);margin-bottom:5px;display:flex;align-items:center;gap:4px;}
+.metric-value{font-size:20px;font-weight:600;letter-spacing:-.5px;line-height:1;}
+.metric-sub{font-size:11px;color:var(--muted);margin-top:3px;}
+.pos{color:var(--green)!important;}
+.neg{color:var(--red)!important;}
+
+/* CARDS */
+.card{background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);padding:14px;margin-bottom:12px;}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;}
+.chart-wrap{position:relative;width:100%;}
+
+/* STAT ROWS */
+.stat-row{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:0.5px solid var(--border);font-size:13px;}
+.stat-row:last-child{border-bottom:none;}
+.stat-label{color:var(--muted);}
+.stat-val{font-weight:500;}
+
+/* ORDER TABLE */
+.otable{width:100%;font-size:12px;border-collapse:collapse;table-layout:fixed;}
+.otable th{font-weight:500;color:var(--muted);text-align:left;padding:5px 6px;border-bottom:0.5px solid var(--border);font-size:11px;}
+.otable td{padding:8px 6px;border-bottom:0.5px solid var(--border);color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.otable tr:last-child td{border-bottom:none;}
+.otable tr:hover td{background:var(--surface2);}
+
+/* BADGES */
+.badge{display:inline-block;font-size:10px;font-weight:600;padding:2px 7px;border-radius:6px;letter-spacing:.02em;}
+.badge-buy{background:var(--blue-dim);color:var(--blue);}
+.badge-sell{background:var(--red-dim);color:var(--red);}
+.badge-tp{background:var(--green-dim);color:var(--green);}
+.badge-sl{background:var(--red-dim);color:var(--red);}
+.badge-open{background:var(--amber-dim);color:var(--amber);}
+
+/* FORM */
+.form-section{background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);padding:16px;margin-bottom:12px;}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;}
+.form-row.single{grid-template-columns:1fr;}
+.form-group{display:flex;flex-direction:column;gap:5px;}
+.form-label{font-size:12px;color:var(--muted);}
+.form-input{background:var(--surface2);border:0.5px solid var(--border2);border-radius:var(--radius);padding:10px 12px;color:var(--text);font-size:15px;outline:none;width:100%;-webkit-appearance:none;}
+.form-input:focus{border-color:var(--blue);}
+.form-input::placeholder{color:var(--muted);}
+textarea.form-input{resize:none;}
+.type-toggle,.status-toggle{display:flex;gap:8px;}
+.type-btn,.status-btn{flex:1;padding:10px 6px;border-radius:var(--radius);border:0.5px solid var(--border2);background:var(--surface2);color:var(--muted);font-size:13px;font-weight:600;cursor:pointer;transition:all .15s;text-align:center;}
+.type-btn.buy.active{background:var(--blue-dim);color:var(--blue);border-color:var(--blue);}
+.type-btn.sell.active{background:var(--red-dim);color:var(--red);border-color:var(--red);}
+.status-btn.tp.active{background:var(--green-dim);color:var(--green);border-color:var(--green);}
+.status-btn.sl.active{background:var(--red-dim);color:var(--red);border-color:var(--red);}
+.status-btn.open.active{background:var(--amber-dim);color:var(--amber);border-color:var(--amber);}
+.submit-btn{width:100%;padding:14px;background:var(--blue);color:#fff;border:none;border-radius:var(--radius-lg);font-size:16px;font-weight:600;cursor:pointer;transition:opacity .15s;margin-top:4px;}
+.submit-btn:active{opacity:.8;}
+.submit-btn:disabled{opacity:.4;cursor:not-allowed;}
+
+/* SETTINGS */
+.settings-group{background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);overflow:hidden;margin-bottom:12px;}
+.settings-row{display:flex;flex-direction:column;gap:7px;padding:14px 16px;border-bottom:0.5px solid var(--border);}
+.settings-row:last-child{border-bottom:none;}
+.settings-label{font-size:12px;color:var(--muted);}
+.settings-input{background:var(--surface2);border:0.5px solid var(--border2);border-radius:8px;padding:8px 10px;color:var(--text);font-size:13px;outline:none;width:100%;font-family:monospace;}
+.settings-input:focus{border-color:var(--blue);}
+.save-btn{width:100%;padding:13px;background:var(--surface2);color:var(--blue);border:0.5px solid var(--blue);border-radius:var(--radius-lg);font-size:15px;font-weight:600;cursor:pointer;}
+
+/* TOAST */
+.toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--surface2);border:0.5px solid var(--border2);color:var(--text);padding:10px 20px;border-radius:30px;font-size:14px;opacity:0;transition:all .25s;pointer-events:none;white-space:nowrap;z-index:100;}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+/* EMPTY */
+.empty-state{text-align:center;padding:40px 20px;color:var(--muted);font-size:14px;}
+
+@media(max-width:400px){
+  .metric-grid{grid-template-columns:repeat(2,1fr);}
+  .two-col{grid-template-columns:1fr;}
+}
+@media(min-width:700px){
+  .page{max-width:680px;margin:0 auto;}
+  .metric-grid{grid-template-columns:repeat(6,1fr);}
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <div class="header-title">Trading Dashboard</div>
+    <div class="header-sub" id="headerSub">กำลังเชื่อมต่อ...</div>
+  </div>
+  <div class="status-dot" id="statusDot"></div>
+</div>
+
+<div class="config-banner" id="configBanner">
+  ⚙️ ยังไม่ได้ตั้งค่า Firebase — ไปที่แท็บ <strong>ตั้งค่า</strong> แล้วกรอก config เพื่อ sync ข้อมูล
+</div>
+
+<!-- ═══ DASHBOARD ═══ -->
+<div class="page active" id="page-dashboard">
+
+  <div class="metric-grid">
+    <div class="metric">
+      <div class="metric-label">📋 ออเดอร์</div>
+      <div class="metric-value" id="m-total">0</div>
+      <div class="metric-sub" id="m-total-sub">ทั้งหมด</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">📦 Lot รวม</div>
+      <div class="metric-value" id="m-lot">0.00</div>
+      <div class="metric-sub" id="m-lot-sub">เฉลี่ย —</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">🎯 Win Rate</div>
+      <div class="metric-value" id="m-wr">0%</div>
+      <div class="metric-sub" id="m-wr-sub">ออเดอร์ที่ปิดแล้ว</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">💰 กำไรสุทธิ</div>
+      <div class="metric-value pos" id="m-pnl">$0.00</div>
+      <div class="metric-sub" id="m-rr-sub">RR เฉลี่ย —</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">✅ TP Hit</div>
+      <div class="metric-value pos" id="m-tp">0</div>
+      <div class="metric-sub" id="m-tp-sub">ออเดอร์</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">❌ SL Hit</div>
+      <div class="metric-value neg" id="m-sl">0</div>
+      <div class="metric-sub" id="m-sl-sub">ออเดอร์</div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="card">
+      <div class="sec">P&amp;L สะสม</div>
+      <div class="chart-wrap" style="height:160px">
+        <canvas id="pnlChart" role="img" aria-label="กราฟ P&L สะสม"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="sec">TP vs SL</div>
+      <div style="display:flex;align-items:center;gap:10px;height:160px;">
+        <div class="chart-wrap" style="height:130px;width:110px;flex-shrink:0;">
+          <canvas id="donutChart" role="img" aria-label="สัดส่วน TP SL">TP/SL ratio</canvas>
+        </div>
+        <div style="flex:1;font-size:12px;">
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+            <span style="width:9px;height:9px;border-radius:2px;background:#00c896;display:inline-block;flex-shrink:0;"></span>
+            <span style="color:var(--muted);">TP — <span id="leg-tp">0</span></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="width:9px;height:9px;border-radius:2px;background:#ff5c5c;display:inline-block;flex-shrink:0;"></span>
+            <span style="color:var(--muted);">SL — <span id="leg-sl">0</span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="card">
+      <div class="sec">Lot แต่ละเดือน</div>
+      <div class="chart-wrap" style="height:150px">
+        <canvas id="lotChart" role="img" aria-label="กราฟ lot รายเดือน"></canvas>
+      </div>
+    </div>
+    <div class="card">
+      <div class="sec">สถิติสำคัญ</div>
+      <div class="stat-row"><span class="stat-label">TP เฉลี่ย</span><span class="stat-val" id="s-tp">—</span></div>
+      <div class="stat-row"><span class="stat-label">SL เฉลี่ย</span><span class="stat-val" id="s-sl">—</span></div>
+      <div class="stat-row"><span class="stat-label">กำไร/ออเดอร์</span><span class="stat-val pos" id="s-avgwin">—</span></div>
+      <div class="stat-row"><span class="stat-label">ขาดทุน/ออเดอร์</span><span class="stat-val neg" id="s-avgloss">—</span></div>
+      <div class="stat-row"><span class="stat-label">Profit Factor</span><span class="stat-val" id="s-pf">—</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec">ออเดอร์ล่าสุด</div>
+    <div style="overflow-x:auto;">
+      <table class="otable">
+        <thead>
+          <tr>
+            <th style="width:70px">คู่เงิน</th>
+            <th style="width:40px">Type</th>
+            <th style="width:45px">Lot</th>
+            <th style="width:45px">TP</th>
+            <th style="width:45px">SL</th>
+            <th style="width:60px">P&amp;L</th>
+            <th style="width:52px">สถานะ</th>
+          </tr>
+        </thead>
+        <tbody id="orderTableBody">
+          <tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">ยังไม่มีออเดอร์</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<!-- ═══ ORDERS LIST ═══ -->
+<div class="page" id="page-orders">
+  <div id="orderCards" class="empty-state">ยังไม่มีออเดอร์<br><span style="font-size:12px">กดแท็บ ➕ เพื่อเพิ่มออเดอร์แรก</span></div>
+</div>
+
+<!-- ═══ ADD ORDER ═══ -->
+<div class="page" id="page-add">
+  <div class="form-section">
+    <div class="sec">ข้อมูลออเดอร์</div>
+    <div class="form-row">
+      <div class="form-group">
+        <div class="form-label">คู่เงิน / สินทรัพย์</div>
+        <input class="form-input" id="f-symbol" placeholder="XAUUSD" autocapitalize="characters" autocomplete="off">
+      </div>
+      <div class="form-group">
+        <div class="form-label">ประเภท</div>
+        <div class="type-toggle">
+          <div class="type-btn buy active" onclick="setType('BUY')">BUY</div>
+          <div class="type-btn sell" onclick="setType('SELL')">SELL</div>
+        </div>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <div class="form-label">จำนวน Lot</div>
+        <input class="form-input" id="f-lot" type="number" step="0.01" min="0.01" placeholder="0.10">
+      </div>
+      <div class="form-group">
+        <div class="form-label">ราคาเปิด</div>
+        <input class="form-input" id="f-open" type="number" step="0.00001" placeholder="2350.00">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <div class="form-label">Take Profit (pip)</div>
+        <input class="form-input" id="f-tp" type="number" step="0.1" placeholder="50">
+      </div>
+      <div class="form-group">
+        <div class="form-label">Stop Loss (pip)</div>
+        <input class="form-input" id="f-sl" type="number" step="0.1" placeholder="25">
+      </div>
+    </div>
+    <div class="form-row single">
+      <div class="form-group">
+        <div class="form-label">P&amp;L ($) — กรอกเมื่อปิดออเดอร์</div>
+        <input class="form-input" id="f-pnl" type="number" step="0.01" placeholder="0.00">
+      </div>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <div class="sec">สถานะ</div>
+    <div class="status-toggle">
+      <div class="status-btn open active" onclick="setStatus('OPEN')">เปิดอยู่</div>
+      <div class="status-btn tp" onclick="setStatus('TP')">TP ✓</div>
+      <div class="status-btn sl" onclick="setStatus('SL')">SL ✗</div>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <div class="sec">หมายเหตุ</div>
+    <textarea class="form-input" id="f-note" rows="2" placeholder="กลยุทธ์, เหตุผลที่เข้า..."></textarea>
+  </div>
+
+  <button class="submit-btn" id="submitBtn" onclick="addOrder()">บันทึกออเดอร์</button>
+</div>
+
+<!-- ═══ SETTINGS ═══ -->
+<div class="page" id="page-settings">
+  <div class="settings-group">
+    <div class="settings-row">
+      <div class="settings-label">Firebase API Key</div>
+      <input class="settings-input" id="cfg-apiKey" placeholder="AIzaSy...">
+    </div>
+    <div class="settings-row">
+      <div class="settings-label">Auth Domain</div>
+      <input class="settings-input" id="cfg-authDomain" placeholder="your-app.firebaseapp.com">
+    </div>
+    <div class="settings-row">
+      <div class="settings-label">Project ID</div>
+      <input class="settings-input" id="cfg-projectId" placeholder="your-project-id">
+    </div>
+  </div>
+  <button class="save-btn" onclick="saveConfig()">บันทึกและเชื่อมต่อ Firebase</button>
+
+  <div style="margin-top:16px;background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);padding:16px;">
+    <div class="sec">วิธีรับ config</div>
+    <div style="font-size:13px;color:var(--text);line-height:1.8;">
+      1. ไปที่ <strong>console.firebase.google.com</strong><br>
+      2. สร้าง Project → Firestore Database → test mode<br>
+      3. Project Settings → Your apps → Web app<br>
+      4. คัดลอก apiKey, authDomain, projectId มากรอก
+    </div>
+  </div>
+
+  <div style="margin-top:12px;background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);padding:16px;">
+    <div class="sec">Firestore Security Rules</div>
+    <pre style="font-size:12px;color:var(--amber);background:var(--surface2);padding:10px;border-radius:8px;overflow-x:auto;line-height:1.6;">rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /{doc=**} {
+      allow read, write: if true;
+    }
+  }
+}</pre>
+  </div>
+
+  <div style="margin-top:20px;text-align:center;">
+    <button onclick="clearAllOrders()" style="background:none;border:0.5px solid var(--red);color:var(--red);padding:10px 24px;border-radius:var(--radius);font-size:14px;cursor:pointer;">
+      ล้างออเดอร์ทั้งหมด
+    </button>
+  </div>
+</div>
+
+<!-- BOTTOM NAV -->
+<nav class="bottom-nav">
+  <button class="nav-item active" onclick="showPage('dashboard',this)">
+    <span class="nav-icon">📊</span>Dashboard
+  </button>
+  <button class="nav-item" onclick="showPage('orders',this)">
+    <span class="nav-icon">📋</span>ออเดอร์
+  </button>
+  <button class="nav-item" onclick="showPage('add',this)">
+    <span class="nav-icon">➕</span>เพิ่ม
+  </button>
+  <button class="nav-item" onclick="showPage('settings',this)">
+    <span class="nav-icon">⚙️</span>ตั้งค่า
+  </button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let db=null, orders=[], unsubscribe=null;
+let selectedType='BUY', selectedStatus='OPEN';
+let pnlInst=null, donutInst=null, lotInst=null;
+
+const FIREBASE_CONFIG={apiKey:"",authDomain:"",projectId:""};
+
+window.addEventListener('DOMContentLoaded',()=>{
+  initCharts();
+  loadConfig();
+});
+
+/* ── CONFIG & FIREBASE ── */
+function loadConfig(){
+  const saved=localStorage.getItem('fbConfig');
+  const cfg=saved?JSON.parse(saved):FIREBASE_CONFIG;
+  if(cfg.apiKey&&cfg.projectId){
+    document.getElementById('cfg-apiKey').value=cfg.apiKey;
+    document.getElementById('cfg-authDomain').value=cfg.authDomain||'';
+    document.getElementById('cfg-projectId').value=cfg.projectId;
+    connectFirebase(cfg);
+  } else {
+    document.getElementById('configBanner').classList.add('show');
+    setConn(false,'ยังไม่ได้ตั้งค่า Firebase');
+  }
+}
+function saveConfig(){
+  const cfg={
+    apiKey:document.getElementById('cfg-apiKey').value.trim(),
+    authDomain:document.getElementById('cfg-authDomain').value.trim(),
+    projectId:document.getElementById('cfg-projectId').value.trim()
+  };
+  if(!cfg.apiKey||!cfg.projectId){showToast('กรุณากรอก API Key และ Project ID');return;}
+  localStorage.setItem('fbConfig',JSON.stringify(cfg));
+  connectFirebase(cfg);
+  showToast('✅ บันทึกและเชื่อมต่อแล้ว');
+}
+function connectFirebase(cfg){
+  try{
+    if(firebase.apps.length) firebase.apps.forEach(a=>a.delete());
+    firebase.initializeApp(cfg);
+    db=firebase.firestore();
+    if(unsubscribe) unsubscribe();
+    unsubscribe=db.collection('orders').orderBy('createdAt','desc')
+      .onSnapshot(snap=>{
+        orders=snap.docs.map(d=>({id:d.id,...d.data()}));
+        renderAll();
+        setConn(true,`sync แล้ว — ${orders.length} ออเดอร์`);
+        document.getElementById('configBanner').classList.remove('show');
+      },err=>{
+        setConn(false,'เชื่อมต่อไม่ได้');
+        showToast('❌ '+err.message);
+      });
+    setConn(true,'เชื่อมต่อแล้ว');
+  }catch(e){setConn(false,'config ผิดพลาด');showToast('❌ '+e.message);}
+}
+function setConn(ok,msg){
+  const dot=document.getElementById('statusDot');
+  dot.className='status-dot'+(ok?' live':'');
+  document.getElementById('headerSub').textContent=msg;
+}
+
+/* ── NAV ── */
+function showPage(name,el){
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  document.getElementById('page-'+name).classList.add('active');
+  el.classList.add('active');
+  if(name==='dashboard') renderCharts();
+}
+
+/* ── FORM ── */
+function setType(t){
+  selectedType=t;
+  document.querySelectorAll('.type-btn').forEach(b=>b.classList.remove('active'));
+  document.querySelector('.type-btn.'+t.toLowerCase()).classList.add('active');
+}
+function setStatus(s){
+  selectedStatus=s;
+  document.querySelectorAll('.status-btn').forEach(b=>b.classList.remove('active'));
+  document.querySelector('.status-btn.'+s.toLowerCase()).classList.add('active');
+}
+async function addOrder(){
+  if(!db){showToast('❌ ยังไม่ได้เชื่อมต่อ Firebase');return;}
+  const symbol=document.getElementById('f-symbol').value.trim().toUpperCase();
+  const lot=parseFloat(document.getElementById('f-lot').value);
+  const open=parseFloat(document.getElementById('f-open').value)||0;
+  const tp=parseFloat(document.getElementById('f-tp').value)||0;
+  const sl=parseFloat(document.getElementById('f-sl').value)||0;
+  const pnl=parseFloat(document.getElementById('f-pnl').value)||0;
+  const note=document.getElementById('f-note').value.trim();
+  if(!symbol){showToast('กรุณากรอกคู่เงิน');return;}
+  if(!lot||lot<=0){showToast('กรุณากรอก Lot');return;}
+  const btn=document.getElementById('submitBtn');
+  btn.disabled=true;btn.textContent='กำลังบันทึก...';
+  try{
+    await db.collection('orders').add({symbol,lot,open,tp,sl,pnl,note,
+      type:selectedType,status:selectedStatus,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    showToast('✅ บันทึกออเดอร์แล้ว');
+    ['f-symbol','f-lot','f-open','f-tp','f-sl','f-pnl','f-note'].forEach(id=>document.getElementById(id).value='');
+    setType('BUY');setStatus('OPEN');
+  }catch(e){showToast('❌ '+e.message);}
+  finally{btn.disabled=false;btn.textContent='บันทึกออเดอร์';}
+}
+async function deleteOrder(id){
+  if(!db||!confirm('ลบออเดอร์นี้?'))return;
+  try{await db.collection('orders').doc(id).delete();showToast('🗑️ ลบแล้ว');}
+  catch(e){showToast('❌ '+e.message);}
+}
+async function clearAllOrders(){
+  if(!db||!confirm('ลบออเดอร์ทั้งหมด?'))return;
+  try{
+    const snap=await db.collection('orders').get();
+    const batch=db.batch();
+    snap.docs.forEach(d=>batch.delete(d.ref));
+    await batch.commit();
+    showToast('🗑️ ล้างทั้งหมดแล้ว');
+  }catch(e){showToast('❌ '+e.message);}
+}
+
+/* ── RENDER ALL ── */
+function renderAll(){
+  renderMetrics();
+  renderOrderTable();
+  renderOrderCards();
+  renderCharts();
+}
+
+function renderMetrics(){
+  const closed=orders.filter(o=>o.status==='TP'||o.status==='SL');
+  const tpOrders=orders.filter(o=>o.status==='TP');
+  const slOrders=orders.filter(o=>o.status==='SL');
+  const totalPnl=closed.reduce((s,o)=>s+(o.pnl||0),0);
+  const totalLot=orders.reduce((s,o)=>s+(o.lot||0),0);
+  const wr=closed.length?(tpOrders.length/closed.length*100):0;
+  const avgLot=orders.length?(totalLot/orders.length):0;
+  const avgWin=tpOrders.length?(tpOrders.reduce((s,o)=>s+(o.pnl||0),0)/tpOrders.length):0;
+  const avgLoss=slOrders.length?(slOrders.reduce((s,o)=>s+(o.pnl||0),0)/slOrders.length):0;
+  const grossWin=tpOrders.reduce((s,o)=>s+(o.pnl||0),0);
+  const grossLoss=Math.abs(slOrders.reduce((s,o)=>s+(o.pnl||0),0));
+  const pf=grossLoss>0?(grossWin/grossLoss):0;
+  const avgTp=orders.length?(orders.reduce((s,o)=>s+(o.tp||0),0)/orders.length):0;
+  const avgSl=orders.length?(orders.reduce((s,o)=>s+(o.sl||0),0)/orders.length):0;
+
+  setText('m-total',orders.length);
+  setText('m-lot',totalLot.toFixed(2));
+  setText('m-lot-sub','เฉลี่ย '+avgLot.toFixed(2)+' lot');
+  setText('m-wr',wr.toFixed(1)+'%');
+  setText('m-wr-sub',closed.length+' ออเดอร์ที่ปิด');
+  const pnlEl=document.getElementById('m-pnl');
+  pnlEl.textContent=(totalPnl>=0?'+':'')+' $'+Math.abs(totalPnl).toFixed(2);
+  pnlEl.className='metric-value '+(totalPnl>=0?'pos':'neg');
+  setText('m-tp',tpOrders.length);
+  setText('m-sl',slOrders.length);
+  setText('leg-tp',tpOrders.length);
+  setText('leg-sl',slOrders.length);
+  setText('s-tp',avgTp.toFixed(1)+' pip');
+  setText('s-sl',avgSl.toFixed(1)+' pip');
+  setText('s-avgwin',avgWin>0?'+$'+avgWin.toFixed(2):'—');
+  setText('s-avgloss',avgLoss<0?'$'+avgLoss.toFixed(2):'—');
+  setText('s-pf',pf>0?pf.toFixed(2):'—');
+}
+
+function setText(id,val){const el=document.getElementById(id);if(el)el.textContent=val;}
+
+function renderOrderTable(){
+  const tbody=document.getElementById('orderTableBody');
+  const recent=orders.slice(0,8);
+  if(!recent.length){
+    tbody.innerHTML='<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">ยังไม่มีออเดอร์</td></tr>';
+    return;
+  }
+  tbody.innerHTML=recent.map(o=>{
+    const pnlSign=(o.pnl||0)>=0?'+':'';
+    const pnlCls=(o.pnl||0)>=0?'pos':'neg';
+    const typeCls=o.type==='BUY'?'buy':'sell';
+    const stCls=o.status==='TP'?'tp':o.status==='SL'?'sl':'open';
+    const stLabel=o.status==='TP'?'TP ✓':o.status==='SL'?'SL ✗':'เปิด';
+    return `<tr>
+      <td style="font-weight:500;">${o.symbol||'—'}</td>
+      <td><span class="badge badge-${typeCls}">${o.type}</span></td>
+      <td>${(o.lot||0).toFixed(2)}</td>
+      <td>${o.tp||0}</td>
+      <td>${o.sl||0}</td>
+      <td class="${pnlCls}" style="font-weight:500;">${pnlSign}$${(o.pnl||0).toFixed(2)}</td>
+      <td><span class="badge badge-${stCls}">${stLabel}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function renderOrderCards(){
+  const el=document.getElementById('orderCards');
+  if(!orders.length){
+    el.innerHTML='<div class="empty-state">ยังไม่มีออเดอร์<br><span style="font-size:12px">กดแท็บ ➕ เพื่อเพิ่มออเดอร์แรก</span></div>';
+    return;
+  }
+  el.innerHTML=orders.map(o=>{
+    const pnlSign=(o.pnl||0)>=0?'+':'';
+    const pnlCls=(o.pnl||0)>=0?'pos':'neg';
+    const typeCls=o.type==='BUY'?'buy':'sell';
+    const stCls=o.status==='TP'?'tp':o.status==='SL'?'sl':'open';
+    const stLabel=o.status==='TP'?'TP ✓':o.status==='SL'?'SL ✗':'เปิด';
+    return `<div style="background:var(--surface);border:0.5px solid var(--border);border-radius:var(--radius-lg);padding:12px 14px;margin-bottom:8px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:start;">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span style="font-weight:600;font-size:15px;">${o.symbol||'—'}</span>
+        <span class="badge badge-${typeCls}">${o.type}</span>
+        <span class="badge badge-${stCls}">${stLabel}</span>
+      </div>
+      <button onclick="deleteOrder('${o.id}')" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;opacity:.5;" aria-label="ลบ">✕</button>
+      <div style="font-size:12px;color:var(--muted);">
+        ${(o.lot||0).toFixed(2)} lot · TP ${o.tp||0} · SL ${o.sl||0}
+        ${o.note?' · '+o.note.substring(0,30):''}
+      </div>
+      <div class="${pnlCls}" style="font-weight:600;font-size:16px;text-align:right;">${pnlSign}$${(o.pnl||0).toFixed(2)}</div>
+    </div>`;
+  }).join('');
+}
+
+/* ── CHARTS ── */
+function initCharts(){
+  pnlInst=new Chart(document.getElementById('pnlChart'),{
+    type:'line',
+    data:{labels:[],datasets:[{data:[],borderColor:'#00c896',backgroundColor:'rgba(0,200,150,0.08)',fill:true,tension:0.4,pointRadius:3,pointBackgroundColor:'#00c896',borderWidth:2}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#7a8190',font:{size:10}}},
+              y:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#7a8190',font:{size:10},callback:v=>'$'+v}}}}
+  });
+  donutInst=new Chart(document.getElementById('donutChart'),{
+    type:'doughnut',
+    data:{labels:['TP','SL'],datasets:[{data:[0,0],backgroundColor:['#00c896','#ff5c5c'],borderWidth:0,hoverOffset:4}]},
+    options:{responsive:true,maintainAspectRatio:false,cutout:'68%',plugins:{legend:{display:false}}}
+  });
+  lotInst=new Chart(document.getElementById('lotChart'),{
+    type:'bar',
+    data:{labels:[],datasets:[{data:[],backgroundColor:'#4f8ef7',borderRadius:4}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{grid:{display:false},ticks:{color:'#7a8190',font:{size:10}}},
+              y:{grid:{color:'rgba(255,255,255,0.04)'},ticks:{color:'#7a8190',font:{size:10}}}}}
+  });
+}
+
+function renderCharts(){
+  const sorted=[...orders].filter(o=>o.status==='TP'||o.status==='SL')
+    .sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0));
+  let cum=0;
+  pnlInst.data.labels=sorted.map((_,i)=>'#'+(i+1));
+  pnlInst.data.datasets[0].data=sorted.map(o=>{cum+=(o.pnl||0);return parseFloat(cum.toFixed(2));});
+  pnlInst.update('none');
+
+  const tp=orders.filter(o=>o.status==='TP').length;
+  const sl=orders.filter(o=>o.status==='SL').length;
+  donutInst.data.datasets[0].data=[tp||0,sl||0];
+  donutInst.update('none');
+
+  // lot by month
+  const monthMap={};
+  orders.forEach(o=>{
+    if(!o.createdAt) return;
+    const d=new Date(o.createdAt.seconds*1000);
+    const key=`${d.getMonth()+1}/${d.getFullYear().toString().slice(2)}`;
+    monthMap[key]=(monthMap[key]||0)+(o.lot||0);
+  });
+  const mKeys=Object.keys(monthMap).slice(-6);
+  lotInst.data.labels=mKeys;
+  lotInst.data.datasets[0].data=mKeys.map(k=>parseFloat(monthMap[k].toFixed(2)));
+  lotInst.update('none');
+}
+
+/* ── TOAST ── */
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2500);
+}
+</script>
+</body>
+</html>
